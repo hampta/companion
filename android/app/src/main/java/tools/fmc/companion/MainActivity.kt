@@ -18,8 +18,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) Analytics.start(this)
         if (savedInstanceState == null) handle(intent)
+        setContent { FmcTheme { App(model, nav); KeyAskDialog() } }
+    }
+
+    /** Not only in onCreate: Android may have ended or refused the service while the app was out of sight. */
+    override fun onStart() {
+        super.onStart()
         if (model.services) RpcService.start(this)
-        setContent { FmcTheme { App(model, nav) } }
     }
 
     /** Back from the browser without an answer: the user closed the sign-in. AuthActivity comes first with one. */
@@ -57,6 +62,7 @@ class MainActivity : ComponentActivity() {
             if (intent.hasExtra("tab")) nav.tab = intent.getIntExtra("tab", 0)
             if (intent.getBooleanExtra("signin", false)) nav.signingIn = true
             if (intent.getBooleanExtra("check", false)) model.check()
+            if (intent.hasExtra("keyask")) lifecycleScope.launch { KeyAsk.ask(intent.getBooleanExtra("keyask", false)) }
             intent.getStringExtra("widgets")?.let { device ->
                 nav.root()
                 nav.tab = 1

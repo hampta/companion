@@ -31,6 +31,7 @@ It counts anonymous usage events (see below).
 - **What plays (Android).** When you allow a watch app to use media, the title, artist and player of what plays on
   the phone go to the watch, and the watch can play, pause and skip.
 - **Notifications (Android).** When you allow a watch app to use notifications, their text is sent only to the watch.
+- **Read on the watch (Android).** The watch names a chat by a hash, and the phone presses "Mark as read" in its notification.
 - **Voice transcription (on-device default).** By default, FMC Companion transcribes watch-recorded speech using your phone's built-in speech recognizer (Android `SpeechRecognizer` / Apple `SFSpeechRecognizer`). Recorded audio is processed in memory (or a short-lived temporary file on iOS deleted immediately after recognition), is not retained by Companion, and is never logged. The resulting transcript is sent to the watch over Bluetooth.
 - **Documents folder.** When you allow a watch app to use a documents folder and choose a folder on your phone, that app can list, read, create, edit, and delete existing and new supported text files (`.md`, `.markdown`, `.txt`) in that folder. Files and transcripts saved there remain in your folder until you or the app deletes them.
 

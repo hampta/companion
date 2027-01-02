@@ -31,6 +31,7 @@ import tools.fmc.companion.wire.Event
 import tools.fmc.companion.wire.HTTP_BODY_MAX
 import tools.fmc.companion.wire.HttpCall
 import tools.fmc.companion.wire.KeyValueStore
+import tools.fmc.companion.wire.ReadChat
 import tools.fmc.companion.wire.RefreshJob
 import tools.fmc.companion.wire.RpcState
 import tools.fmc.companion.wire.httpHost
@@ -297,6 +298,28 @@ class NotificationWatcher : NotificationListenerService() {
 
     companion object {
         @Volatile private var live: NotificationWatcher? = null
+
+        /**
+         * What the owner read on the watch: presses "Mark as read" in the notifications of these chats. One without
+         * that button is dismissed, as by a swipe. Returns a line for the log, without names.
+         */
+        fun markRead(context: Context, chats: List<ReadChat>): String {
+            val s = live ?: return "no notification access"
+            val found = (s.activeNotifications ?: emptyArray()).filter { n ->
+                val e = n.notification.extras
+                val names = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TITLE_BIG, Notification.EXTRA_CONVERSATION_TITLE)
+                    .mapNotNull { e.getCharSequence(it)?.toString() }
+                n.isClearable && n.packageName != context.packageName && names.any { name -> chats.any { it.matches(name) } }
+            }
+            var marked = 0
+            for (n in found) {
+                val actions = n.notification.actions.orEmpty().toList() + Notification.WearableExtender(n.notification).actions
+                val read = actions.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ }?.actionIntent
+                    ?: Notification.CarExtender(n.notification).unreadConversation?.readPendingIntent
+                if (read != null && runCatching { read.send() }.isSuccess) marked++ else s.cancelNotification(n.key)
+            }
+            return "${chats.size} chats, $marked marked, ${found.size - marked} dismissed"
+        }
 
         /** Newest first, without ongoing ones, group summaries and the companion's own. */
         fun records(context: Context, limit: Int, show: Boolean): List<ByteArray> {

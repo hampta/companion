@@ -246,7 +246,7 @@ private fun postAlert(context: Context, pkg: String, a: tools.fmc.companion.wire
         a.sound -> "watch-apps".also { channel(context, it, context.getString(R.string.channel_watch_apps), NotificationManager.IMPORTANCE_DEFAULT) }
         else -> "watch-apps-quiet".also { channel(context, it, context.getString(R.string.channel_watch_apps_silent), NotificationManager.IMPORTANCE_LOW) }
     }
-    val app = StoreApps.listing(pkg)?.name ?: pkg
+    val app = MyApps.title(pkg) ?: StoreApps.listing(pkg)?.name ?: pkg
     val n = NotificationCompat.Builder(context, id)
         .setSmallIcon(R.drawable.ic_watch)
         .setContentTitle(if (a.find) context.getString(R.string.find_phone) else a.title.ifEmpty { app })

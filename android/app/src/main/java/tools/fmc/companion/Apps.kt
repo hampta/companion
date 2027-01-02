@@ -141,7 +141,7 @@ import androidx.compose.material3.Badge as CountPill
  */
 class WatchApp(val name: String, val header: PackageHeader? = null, val slot: Int? = null, val label: String? = null) {
     /** The store's name for it, else figOS's, else the package name. */
-    val title get() = StoreApps.listing(name)?.name ?: label ?: name
+    val title get() = MyApps.title(name) ?: StoreApps.listing(name)?.name ?: label ?: name
     val figos get() = slot == FIGOS_SLOT
     val detail get() = when {
         header == null || slot == null -> str(R.string.not_on_watch)
@@ -244,6 +244,7 @@ object StoreApps {
 
     /** Reads the app's settings page again; offline keeps the one from before. */
     suspend fun loadSettingsPage(pkg: String) {
+        if (pkg in MyApps.all) return
         val l = listing(pkg) ?: return
         try {
             settingsPages[pkg] = http("GET", settingsPageUrl(l.slug, l.figos))
@@ -275,6 +276,7 @@ object StoreApps {
         val all = mutableListOf<Listing>()
         for (i in 0 until items.length()) {
             val r = items.getJSONObject(i)
+            if (r.getString("slug") in MyApps.all) continue
             val icon = r.optString("icon")
             // ponytail: BitmapFactory has no SVG decoder, those apps keep the letter tile
             val files = "$FMC/api/files/${r.getString("collectionId")}/${r.getString("id")}"
@@ -311,6 +313,10 @@ fun liveGrants(): Grants {
 /** A watch app's icon, always a circle: its store icon, or its first letter in white on grey. */
 @Composable
 fun AppIcon(name: String, side: Dp = 40.dp) {
+    MyApps.all[name]?.let {
+        Image(androidx.compose.ui.res.painterResource(it.icon), null, Modifier.size(side).clip(CircleShape), contentScale = ContentScale.Crop)
+        return
+    }
     val bitmap = rememberImage(StoreApps.listing(name)?.icon)
     // systemGray2 behind the letter, as on iOS; nothing behind a store icon
     Surface(Modifier.size(side), shape = CircleShape, color = if (bitmap == null) Color(0xFF8E8E93) else Color.Transparent,
@@ -408,7 +414,7 @@ object AppOrder {
             DevLog.log(context, "app order sent: ${names.joinToString()}")
             unsent = false
             status = null
-            model.check()
+            model.check(quiet = true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: tools.fmc.companion.wire.InstallError.Busy) {
@@ -536,7 +542,7 @@ fun AppsScreen(model: AppModel, firmware: () -> Unit = {}, open: (String) -> Uni
                         if (i > 0) HorizontalDivider()
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             AppIcon(pkg)
-                            Text(askTitle(context, StoreApps.listing(pkg)?.name ?: pkg, cap, false), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                            Text(askTitle(context, MyApps.title(pkg) ?: StoreApps.listing(pkg)?.name ?: pkg, cap, false), Modifier.weight(1f), fontWeight = FontWeight.Medium)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                             androidx.compose.material3.OutlinedButton({ grants.set(pkg, cap, false) }) { Text(stringResource(R.string.dont_allow)) }
@@ -721,12 +727,31 @@ fun rememberAskOs(): (String) -> Unit {
     return { cap ->
         if (!osAllows(context, cap)) {
             osPermission(cap)?.let { ask.launch(it) }
-                ?: if (cap == "notifications" || cap == "media") context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        ComponentName(context, NotificationWatcher::class.java).flattenToString())) else Unit
+                ?: if (cap == "notifications" || cap == "media") openListenerSettings(context) else Unit
         }
     }
 }
+
+/** "Mark chats as read from the watch" is Android's notification access and nothing else, so the switch opens its page. */
+@Composable
+fun ReadOnWatchRow() {
+    val context = LocalContext.current
+    val askOs = rememberAskOs()
+    var on by remember { mutableStateOf(osAllows(context, "notifications")) }
+    LifecycleResumeEffect(Unit) { on = osAllows(context, "notifications"); onPauseOrDispose {} }
+    HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.read_on_watch))
+            Text(stringResource(R.string.read_on_watch_detail), style = MaterialTheme.typography.bodyMedium, color = Fmc.secondary)
+        }
+        Switch(on, { if (on) openListenerSettings(context) else askOs("notifications") })
+    }
+}
+
+fun openListenerSettings(context: Context) = context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+        ComponentName(context, NotificationWatcher::class.java).flattenToString()))
 
 @Composable
 fun AppScreen(model: AppModel, value: String, open: (String) -> Unit, back: () -> Unit) {
@@ -1081,7 +1106,7 @@ object AppUpdates {
             else kInstall(context, model, pkg) { progress[name] = it }
             DevLog.log(context, "$name installed")
             slug?.let { Analytics.track("app_installed", mapOf("app" to it)) }
-            model.check()
+            model.check(quiet = true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: tools.fmc.companion.wire.InstallError.Busy) {
@@ -1104,7 +1129,7 @@ object AppUpdates {
         val name = target.app.name
         val slot = target.app.slot ?: return
         if (name in progress) return
-        val title = StoreApps.listing(name)?.name ?: name
+        val title = MyApps.title(name) ?: StoreApps.listing(name)?.name ?: name
         progress[name] = 0.0
         try {
             withWatchSession(context, model) { session, watchId ->
@@ -1123,7 +1148,7 @@ object AppUpdates {
             // as phones do on uninstall: a reinstall asks again
             Grants(context).reset(name)
             appStorage(context).clear(name) // its data on the phone goes with it; Reset permissions keeps it
-            model.check()
+            model.check(quiet = true)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: FigosError) {

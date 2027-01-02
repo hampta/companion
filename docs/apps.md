@@ -15,7 +15,7 @@ Android, under `android/app/src/main/java/tools/fmc/companion/`:
 | File | What it does |
 |---|---|
 | `wire/Rpc.kt` | The RPC itself: parses a watch app's request, encodes the reply and the error codes. Pure Kotlin except `answer`, which checks the grant and runs the service |
-| `RpcService.kt` | Foreground service that keeps the link and answers requests one at a time, in order |
+| `RpcService.kt` | Foreground service that keeps the link and answers requests one at a time, in order. An install or a firmware update pauses it (`pause`/`resume`) and never stops it: Android refuses to start it again from the background |
 | `Services.kt` | The services: calendar, location, weather, notifications, http |
 | `wire/Audio.kt` | Validates speech requests and assembles recording blocks |
 | `SpeechService.kt`, `SpeechProvider.kt` | Runs transcription and applies the provider order for each app |

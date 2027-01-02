@@ -288,7 +288,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun linkCameBack() {
         if (!recheckDue(phase == Phase.Idle, phase == Phase.Checking || installing, lastCheck, System.currentTimeMillis())) return
         DevLog.log(getApplication(), "link back: reading the watch again")
-        check()
+        check(quiet = true)
     }
 
     /** After a firmware is sent: every 20 s for up to 10 min, until the watch answers with [stub] (0: stock, no loader);
@@ -297,7 +297,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         installing = true
         WatchLink.using.incrementAndGet()
         return try {
-            retry(20_000, 600_000) { check().join(); phase is Phase.Checked && (loader?.stub?.version ?: 0) == stub }
+            retry(20_000, 600_000) { check().join(); phase is Phase.Checked && (stub == FirmwareModel.ANY_STUB || (loader?.stub?.version ?: 0) == stub) }
         } finally {
             installing = false
             WatchLink.using.decrementAndGet()
@@ -319,14 +319,28 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         lastLoader = loader
     }
 
-    fun check() = viewModelScope.launch {
+    /**
+     * Reads the watch: over K, which changes no key. [quiet]: it was there a moment ago (an app was just installed, the
+     * services have their link back), so the screens stay as they are while it is read again.
+     */
+    fun check(quiet: Boolean = false) = viewModelScope.launch {
         lastCheck = System.currentTimeMillis()
-        phase = Phase.Checking
-        phase = try {
+        val was = phase as? Phase.Checked
+        val quietly = quiet && was != null
+        if (!quietly) phase = Phase.Checking
+        suspend fun read() = try {
             Phase.Checked(readWatch(getApplication(), store))
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
             Phase.Failed(e.message ?: str(R.string.watch_read_failed))
         }
+        var now = read()
+        // right after an install the link can be slow to come back: once more before anything is said
+        if (quietly && (now !is Phase.Checked || now.state == null && was?.state != null)) {
+            kotlinx.coroutines.delay(3000)
+            now = read()
+        }
+        phase = now
         lastLoader = loader
         if (phase is Phase.Checked) {
             runsFigos = loader?.figos == true

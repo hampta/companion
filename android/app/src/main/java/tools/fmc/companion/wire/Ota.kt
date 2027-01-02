@@ -116,6 +116,24 @@ fun watchBoard(watchName: String?): String? = when {
     else -> null
 }
 
+/** Why a picked image isn't for the watch last read ([device], see [watchDevice]); null when it is. */
+fun fileRefusal(board: String, device: String): OtaError? {
+    val own = if (device == "watch_3_pro") "jx402_08" else OTA_BOARD
+    return if (board == own) null else OtaError.NotFlashable("built for board \"$board\", but your watch has board \"$own\"")
+}
+
+/** All of [input], or [OtaError.NotFlashable] past [limit] bytes: a picked video doesn't fill the memory. */
+fun readLimited(input: java.io.InputStream, limit: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream(maxOf(input.available(), 64 shl 10).coerceAtMost(limit))
+    val buf = ByteArray(64 shl 10)
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) return out.toByteArray()
+        if (n > limit - out.size()) throw OtaError.NotFlashable("larger than any watch firmware")
+        out.write(buf, 0, n)
+    }
+}
+
 /** The store's `device` of a watch by its advertised name: "watch_3_pro", else "watch_pro_2". */
 fun watchDevice(watchName: String?) = if (isWatch3Pro(watchName)) "watch_3_pro" else "watch_pro_2"
 

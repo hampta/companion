@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
@@ -22,9 +23,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
 import tools.fmc.companion.wire.Cmd
 import tools.fmc.companion.wire.KSession
 import tools.fmc.companion.wire.Status
@@ -61,6 +64,7 @@ import tools.fmc.companion.wire.runJob
 import tools.fmc.companion.wire.bytes
 import tools.fmc.companion.wire.parseFigosFind
 import tools.fmc.companion.wire.parseHeader
+import tools.fmc.companion.wire.parseReadChats
 import tools.fmc.companion.wire.parseRequest
 import tools.fmc.companion.wire.u8
 
@@ -92,11 +96,25 @@ class RpcService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (job == null) job = scope.launch { run() }
+        running = this
+        listen(true)
         return START_STICKY
     }
 
+    /** One job at a time: the next one waits until the last has let go of the link. Nothing starts while [pause] holds. */
+    private fun listen(on: Boolean) {
+        synchronized(holds) {
+            val last = job
+            if (!on) {
+                last?.cancel()
+            } else if (holds.get() == 0 && last?.isActive != true) {
+                job = scope.launch { last?.join(); run() }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        if (running === this) running = null
         scope.cancel()
         super.onDestroy()
     }
@@ -166,9 +184,18 @@ class RpcService : Service() {
                 ring(s, find)
                 continue
             }
+            val read = if (slot == SHELL_SLOT) parseReadChats(m) else null
+            if (read != null) {
+                DevLog.log(this, "read on the watch: ${NotificationWatcher.markRead(this, read)}")
+                continue
+            }
             val named = caller.packageOf(m)
             if (parseRequest(m) == null) continue
-            val pkg = if (slot == SHELL_SLOT) named ?: continue else names[slot] ?: kLock.withLock { packageIn(s, slot) }?.also { names[slot] = it } ?: continue
+            val pkg = if (slot == SHELL_SLOT) named ?: continue else names[slot] ?: kLock.withLock { packageIn(s, slot) }?.also { names[slot] = it }
+            if (pkg == null) {
+                DevLog.log(this, "request from slot $slot: the watch names no app there")
+                continue
+            }
             // empty: a part of http.request or a chunk of audio.transcribe before the last
             // finish of audio.transcribe uploads to Hosted or runs SpeechRecognizer: up to 25 s, so it gets 30 s of budget
             val budget = if (m.size > 4 && m.u8(4) == Method.AUDIO) 30_000L else 7000L
@@ -314,6 +341,26 @@ class RpcService : Service() {
         fun start(context: Context) {
             if (!granted(context, Manifest.permission.BLUETOOTH_CONNECT)) return
             runCatching { ContextCompat.startForegroundService(context, Intent(context, RpcService::class.java)) }
+                .onFailure { DevLog.log(context, "services not started: ${it.message}") }
+        }
+
+        @Volatile private var running: RpcService? = null
+        private val holds = AtomicInteger()
+
+        /**
+         * Leaves the watch to an install or a firmware update until [resume]. The service itself stays: Android lets no
+         * app start one from the background, which is where a firmware update usually ends.
+         */
+        fun pause() {
+            holds.incrementAndGet()
+            running?.listen(false)
+        }
+
+        /** Every [pause] has one. */
+        fun resume(context: Context, services: Boolean) {
+            if (holds.decrementAndGet() > 0) return
+            val service = running
+            if (service != null) service.listen(true) else if (services) start(context)
         }
 
         /** The session of the running service. */
@@ -327,14 +374,22 @@ class RpcService : Service() {
             told?.cancel()
             told = telling.launch {
                 delay(500)
-                val s = live ?: return@launch
+                val s = live
+                if (s == null) {
+                    DevLog.log(context, "$pkg: settings changed, no link to the watch")
+                    withContext(Dispatchers.Main) { Toast.makeText(context, R.string.settings_wait, Toast.LENGTH_LONG).show() }
+                    return@launch
+                }
                 try {
                     kLock.withLock {
                         if (WatchLink.busy) return@launch
                         val (slot, flags) = s.ping()
                         // bit 0 takes messages, bit 1 paused: `send` would wait for it with the lock held
                         val figos = slot == SHELL_SLOT
-                        if (flags and 3 != 1 || !figos && packageIn(s, slot) != pkg) return@launch
+                        if (flags and 3 != 1 || !figos && packageIn(s, slot) != pkg) {
+                            DevLog.log(context, "$pkg: settings changed, not open on the watch")
+                            return@launch
+                        }
                         s.send(if (figos) figosChanged(pkg) else RPC_CHANGED)
                     }
                     DevLog.log(context, "$pkg: told its settings changed")

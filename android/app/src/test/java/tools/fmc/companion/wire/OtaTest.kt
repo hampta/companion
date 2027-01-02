@@ -1,5 +1,6 @@
 package tools.fmc.companion.wire
 
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +42,31 @@ class OtaTest {
         assertFailsWith<OtaError> { checkOtaTarget(image("watch_3_pro"), "CMF Watch Pro 2-1A2B") }
         assertEquals("watch_3_pro", watchDevice("CMF Watch Pro 3-9A9D"))
         assertEquals("watch_pro_2", watchDevice("CMF Watch Pro 2-1A2B"))
+    }
+
+    /** An image picked on the phone: only the board of the watch last read. */
+    @Test fun fileIsForTheWatchLastRead() {
+        assertNull(fileRefusal(image("ok").board, "watch_pro_2"))
+        assertNull(fileRefusal(image("watch_3_pro").board, "watch_3_pro"))
+        assertTrue(fileRefusal(image("watch_3_pro").board, "watch_pro_2")!!.message!!.contains("jx402_08"))
+        assertTrue(fileRefusal(image("ok").board, "watch_3_pro")!!.message!!.contains(OTA_BOARD))
+    }
+
+    @Test fun aPickedFileIsReadUpToTheLimit() {
+        val d = ByteArray(200_000) { it.toByte() }
+        assertTrue(d.contentEquals(readLimited(d.inputStream(), d.size)))
+        assertEquals(0, readLimited(ByteArray(0).inputStream(), 10).size)
+        assertFailsWith<OtaError.NotFlashable> { readLimited(d.inputStream(), d.size - 1) }
+        assertFailsWith<OtaError.NotFlashable> { inspectOtaImage(d) }
+    }
+
+    /** OTA_IMAGE=<file>: a real image passes the gate the page puts it through. */
+    @Test fun realImage() {
+        val f = System.getenv("OTA_IMAGE")?.let(::File) ?: return
+        val info = inspectOtaImage(f.inputStream().use { readLimited(it, 128 shl 20) })
+        checkOtaTarget(info, "CMF Watch Pro 2-1A2B")
+        assertNull(fileRefusal(info.board, "watch_pro_2"))
+        println("OTA_IMAGE ${info.board} ${info.version} ${info.versionCode}")
     }
 
     /** The site's watch, replayed: A052 after 0x9052, everything else after 0x9040. */

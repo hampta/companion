@@ -605,6 +605,13 @@ level:u8 ‖ flags:u8
 `level` 0–100 %, `flags` bit 0 plugged in (charging or full). The phone doesn't know its level (the iOS simulator):
 `UNAVAILABLE`.
 
+### Read on the watch
+
+Android only. The Ukrainian FMC build (github.com/hampta/cmf-watch-fmc-uk) sends the chats its owner read, as an `EVENT`
+from `0xFC`: `"UKR1"` ‖ per chat `letters:u8 ‖ fnv1a:u32` of the letters and digits of its name (`wire/ReadOnWatch.kt`).
+The phone presses "Mark as read" in the notifications with that title and dismisses those without the button. It asks no
+grant: the owner taps it on the watch and gave notification access for it. There is no answer.
+
 ### `0x50 notifications`
 
 Android only; iOS answers `UNAVAILABLE`. Args: `limit:u8`, 1–10. Records, newest first (`notifications` vectors):

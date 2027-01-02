@@ -30,6 +30,15 @@ an update for an FMC watch; every other line has Install. A move to custom firmw
 a move to stock or a lower stub carries fmc.tools' rollbackRisk text. After a flash the app waits for exactly the sent
 stub (none for stock), since a move from Cinder to FMC goes down.
 
+### From a file (Android)
+
+"Install from file" on the Firmware page takes an image from the phone (kind and line `file`): an own build, or one
+kept to go back to. It goes through `inspectOtaImage` when picked and again before the send, its board has to be the
+one of the watch last read (`fileRefusal`) and then of the watch on the line (`checkOtaTarget`), and the checklist
+says that the app can't tell whether it works. An image keeps its stub number inside the packed app.bin, so the wait
+after the restart ends on any answer (`ANY_STUB`). After it no store line is "installed": Update offers no firmware,
+and FMC is one of the rows under Other firmware.
+
 ### Nightly builds
 
 fmc-release CI uploads each new build as a draft (`published = false`). fmc_pocketbase's list rule shows drafts only to

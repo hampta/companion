@@ -11,7 +11,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "tools.fmc.companion"
+        applicationId = "tools.fmc.companion.zmina"
         // Android 12: BLUETOOTH_SCAN/CONNECT without the location permission.
         minSdk = 31
         targetSdk = 36
@@ -83,7 +83,6 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.coroutines.android)
     implementation(libs.markdown.m3)
-    implementation(libs.aptabase)
     implementation(libs.okhttp)
 
     testImplementation(libs.junit)
